@@ -1,6 +1,6 @@
 {
   "name": "ticket-radar-12306",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "12306 余票监控与可选直达预订浏览器扩展",
   "license": "MIT",

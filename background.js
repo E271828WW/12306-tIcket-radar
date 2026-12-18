@@ -222,11 +222,13 @@ async function sendMatchAlert(message) {
     baseUrl + (baseUrl.includes("?") ? "&" : "?") + "radarDirect=1";
   const url = config.directPurchase ? directUrl : baseUrl;
   const notificationId = "radar-match-" + Date.now();
+  const ticketLabel = config.ticketType === "student" ? "学生票" : "普通票";
   const seatLine = [match.code, match.startTime + " → " + match.arriveTime]
     .filter(Boolean)
     .join("  ");
   const body = [
     (stations.from || config.from) + " → " + (stations.to || config.to),
+    ticketLabel,
     match.seat ? match.seat + " " + (match.seatDisplay || "有票") : "",
     seatLine
   ]
@@ -248,14 +250,14 @@ async function sendMatchAlert(message) {
         config.directPurchase ? "icons/icon128-alert.png" : "icons/icon128.png"
       ),
       title: config.directPurchase
-        ? "【红色提醒｜直达预订】发现余票：" + (match.code || "目标车次")
-        : "发现余票：" + (match.code || "目标车次"),
+        ? "【红色提醒｜" + ticketLabel + "直达预订】发现余票：" + (match.code || "目标车次")
+        : "【" + ticketLabel + "】发现余票：" + (match.code || "目标车次"),
       message: config.directPurchase
         ? body + "。将自动打开官方页面并尝试进入预订，请核对订单。"
         : body + "。点击打开 12306 官方页面。",
       contextMessage: config.directPurchase
-        ? "直达预订风险提示 · 不会自动提交订单或支付 · 请核对官方订单"
-        : "12306 余票雷达 · 请在官方页面登录、完成验证与支付",
+        ? ticketLabel + "直达预订风险提示 · 自动提交前会核验票种 · 不会自动支付"
+        : "12306 余票雷达 · " + ticketLabel + " · 请在官方页面登录、完成验证与支付",
       priority: 2,
       requireInteraction: true,
       silent: false,
@@ -336,6 +338,7 @@ async function handleMessage(message, sender) {
       return setTabTask("confirmTasks", sender.tab.id, {
         match: message.match || {},
         autoSubmitOrder: message.autoSubmitOrder === true,
+        ticketType: message.ticketType === "student" ? "student" : "adult",
         passengerNames: Array.isArray(message.passengerNames)
           ? message.passengerNames
           : []

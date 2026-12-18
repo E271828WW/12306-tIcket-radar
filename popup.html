@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>12306 余票雷达</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" role="img">
+              <path d="M13 16.5c0-4.1 3.3-7.5 7.5-7.5h7c4.1 0 7.5 3.4 7.5 7.5v13.8c0 4.1-3.4 7.5-7.5 7.5h-7c-4.1 0-7.5-3.4-7.5-7.5V16.5Z" fill="none" stroke="currentColor" stroke-width="3.2" />
+              <path d="M13.5 25h21M19 16.5h10M17.5 34l-3.5 5M30.5 34l3.5 5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" />
+              <circle cx="19" cy="29.5" r="1.8" fill="currentColor" />
+              <circle cx="29" cy="29.5" r="1.8" fill="currentColor" />
+              <path d="M8.5 12.5a12.5 12.5 0 0 1 5-5M39.5 12.5a12.5 12.5 0 0 0-5-5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" opacity=".55" />
+            </svg>
+          </div>
+          <div>
+            <h1>余票雷达</h1>
+            <p>12306 高铁票监控助手</p>
+          </div>
+        </div>
+        <div id="statusPill" class="status-pill idle">
+          <i></i>
+          <span id="statusLabel">待命</span>
+        </div>
+      </header>
+
+      <section id="siteBanner" class="site-banner" hidden>
+        <div class="site-banner-icon" aria-hidden="true">!</div>
+        <div>
+          <strong>当前不在 12306 页面</strong>
+          <span>开始后会自动打开官方查票页</span>
+        </div>
+        <button id="openSiteBtn" type="button">打开官网</button>
+      </section>
+
+      <section class="card journey-card">
+        <div class="section-head">
+          <h2>行程</h2>
+          <span id="presaleHint" class="muted-chip">预售期内</span>
+        </div>
+        <div class="region-row">
+          <label class="region-field" for="fromRegion">
+            <span>出发地区</span>
+            <select id="fromRegion" aria-label="出发地区"></select>
+          </label>
+          <span class="region-bridge" aria-hidden="true">→</span>
+          <label class="region-field" for="toRegion">
+            <span>到达地区</span>
+            <select id="toRegion" aria-label="到达地区"></select>
+          </label>
+        </div>
+        <p class="region-help">地区用于优先展示；其他地区的官方站点仍可在下方完整选择</p>
+        <div class="route-row">
+          <label class="station-field" for="fromInput">
+            <span>出发</span>
+            <input id="fromInput" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="北京南" aria-autocomplete="list" aria-controls="stationPicker" aria-expanded="false" />
+          </label>
+          <button id="swapBtn" class="swap-btn" type="button" aria-label="交换出发站和到达站" title="交换出发站和到达站">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 7h11m0 0-3-3m3 3-3 3M17 17H6m0 0 3 3m-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <label class="station-field" for="toInput">
+            <span>到达</span>
+            <input id="toInput" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="上海虹桥" aria-autocomplete="list" aria-controls="stationPicker" aria-expanded="false" />
+          </label>
+        </div>
+        <div id="stationPicker" class="station-picker" role="listbox" aria-label="官方站点选择" hidden>
+          <div class="picker-head">
+            <strong id="stationPickerTitle">选择车站</strong>
+            <span id="stationPickerHint">正在加载官方站点库…</span>
+          </div>
+          <div id="stationPickerList" class="picker-list"></div>
+        </div>
+        <label class="date-field" for="dateInput">
+          <span class="field-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 16.5v-8Zm0 2.5h14M8.5 4v4M15.5 4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          </span>
+          <span class="date-copy">
+            <small>乘车日期</small>
+            <input id="dateInput" type="date" />
+          </span>
+          <div class="quick-dates" role="group" aria-label="快捷日期">
+            <button type="button" data-day-offset="0">今天</button>
+            <button type="button" data-day-offset="1">明天</button>
+          </div>
+        </label>
+        <div class="ticket-type-panel">
+          <div class="ticket-type-head">
+            <span>票种</span>
+            <small id="ticketTypeHint">普通票：按成人票查询与预订</small>
+          </div>
+          <div class="ticket-type-options" role="radiogroup" aria-label="票种">
+            <label class="ticket-type-option">
+              <input type="radio" name="ticketType" value="adult" checked />
+              <span>普通票</span>
+            </label>
+            <label class="ticket-type-option student-option">
+              <input type="radio" name="ticketType" value="student" />
+              <span>学生票</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>车次与席别</h2>
+          <span class="muted-chip">先车次，后席别</span>
+        </div>
+        <div class="two-col">
+          <label class="compact-field" for="trainType">
+            <span>车型范围</span>
+            <select id="trainType">
+              <option value="highspeed">高铁 / 动车 / 城际</option>
+              <option value="dg">仅 G / D</option>
+              <option value="g">仅 G 字头</option>
+              <option value="all">全部列车</option>
+            </select>
+          </label>
+          <label class="compact-field" for="trainFilter">
+            <span>指定车次 <em>可选</em></span>
+            <input id="trainFilter" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="如 G1, G3, G5" />
+          </label>
+        </div>
+        <div class="field-label-row">
+          <span>目标席别</span>
+          <small id="seatSelectionHint">按顺序优先匹配</small>
+        </div>
+        <div id="seatChips" class="seat-chips" role="group" aria-label="目标席别"></div>
+      </section>
+
+      <section class="card strategy-card">
+        <div class="section-head">
+          <h2>提醒策略</h2>
+          <span class="muted-chip">浏览器本地运行</span>
+        </div>
+        <div class="two-col timing-grid">
+          <label class="compact-field" for="intervalSec">
+            <span>轮询间隔</span>
+            <select id="intervalSec">
+              <option value="10">每 10 秒</option>
+              <option value="20">每 20 秒</option>
+              <option value="30">每 30 秒</option>
+              <option value="60">每 60 秒</option>
+            </select>
+          </label>
+          <label class="compact-field" for="minRemaining">
+            <span>至少余票</span>
+            <div class="number-wrap">
+              <input id="minRemaining" type="number" min="1" max="20" step="1" />
+              <b>张</b>
+            </div>
+          </label>
+        </div>
+
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong>自动打开官网</strong><small>命中后新标签页打开查票结果</small></span>
+            <input id="autoOpen" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong>声音提醒</strong><small>在 12306 标签页播放提示音</small></span>
+            <input id="sound" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong>桌面通知</strong><small>显示车次、席别和余票数量</small></span>
+            <input id="notify" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-copy"><strong>命中后停止</strong><small>关闭后持续监控，仅在新结果时再提醒</small></span>
+            <input id="stopAfterMatch" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div id="directPurchasePanel" class="direct-panel">
+          <label class="toggle-row direct-toggle-row">
+            <span class="toggle-copy">
+              <strong><i class="danger-dot" aria-hidden="true"></i>命中后直达预订 <em>可选</em></strong>
+              <small>自动打开官方查票页并点击匹配车次的“预订”</small>
+            </span>
+            <input id="directPurchase" type="checkbox" />
+            <span class="toggle danger-toggle" aria-hidden="true"></span>
+          </label>
+          <div id="directPurchaseConfig" class="direct-config" hidden>
+            <label class="passenger-field" for="passengerNames">
+              <span>乘车人姓名 <em>可选，填写的姓名将在订单确认页自动勾选</em></span>
+              <input id="passengerNames" type="text" maxlength="180" autocomplete="off" spellcheck="false" placeholder="例如：张三, 李四（切勿填写身份证号）" />
+            </label>
+            <label class="toggle-row auto-submit-row">
+              <span class="toggle-copy">
+                <strong>自动提交订单 <em>高风险</em></strong>
+                <small>仅在全部指定乘车人勾选成功后点击“提交订单”，不会自动支付</small>
+              </span>
+              <input id="autoSubmitOrder" type="checkbox" />
+              <span class="toggle danger-toggle" aria-hidden="true"></span>
+            </label>
+            <div id="studentTicketNotice" class="student-ticket-notice" hidden>
+              <strong>学生票模式已启用</strong>
+              <p>直达预订会在官方查票页强制切换“学生”；订单确认页必须成功把全部指定乘车人切换为学生票，否则不会自动提交订单。学生资格、优惠次数、乘车区间及最终票价由 12306 官方校验。</p>
+            </div>
+            <div class="red-disclaimer" role="note">
+              <strong>红色提醒与免责声明</strong>
+              <p>启用后，命中余票会自动打开 12306 官方页面并尝试点击对应车次的“预订”；填写乘车人姓名后，还会在订单确认页自动勾选同名乘车人。开启“自动提交订单”且全部指定乘车人勾选成功时，会继续点击官方“提交订单”按钮。</p>
+              <p>本功能不会绕过验证码、风控或实名核验，也不会自动支付。余票变化、页面改版、网络延迟及风控验证都可能导致失败或误操作；自动提交可能立即生成正式订单，请务必自行核对日期、车次、席别、乘车人、价格和订单信息。使用本功能产生的一切费用、改签、退票或其他损失由使用者自行承担。</p>
+            </div>
+            <label class="agree-row" for="directPurchaseAgree">
+              <input id="directPurchaseAgree" type="checkbox" />
+              <span>我已阅读并理解免责声明，愿意自行承担直达预订可能产生的风险与损失</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <div class="action-row">
+        <button id="startBtn" class="primary-btn" type="button">
+          <span class="radar-mini" aria-hidden="true"></span>
+          <span id="startBtnLabel">开始监控</span>
+        </button>
+        <button id="stopBtn" class="secondary-btn" type="button">停止</button>
+      </div>
+
+      <section id="dashboard" class="dashboard">
+        <div class="dash-head">
+          <div>
+            <span class="eyebrow">LIVE MONITOR</span>
+            <h2>实时状态</h2>
+          </div>
+          <span id="countdown" class="countdown">未运行</span>
+        </div>
+
+        <div class="summary-box">
+          <div class="summary-pulse" aria-hidden="true"><i></i></div>
+          <div>
+            <strong id="runSummary">填写行程后开始监控</strong>
+            <span id="runSubtext">首次启动会加载 12306 官方车站表</span>
+          </div>
+        </div>
+
+        <article id="matchCard" class="match-card" hidden>
+          <div class="match-top">
+            <div>
+              <span class="match-kicker">发现余票</span>
+              <strong id="matchTrain">G1</strong>
+            </div>
+            <span id="matchSeat" class="match-seat">二等座 有票</span>
+          </div>
+          <div class="match-times">
+            <div><b id="matchStart">07:00</b><small id="matchFrom">北京南</small></div>
+            <span class="match-line"><i></i><em id="matchDuration">4小时28分</em><i></i></span>
+            <div><b id="matchArrive">11:28</b><small id="matchTo">上海虹桥</small></div>
+          </div>
+        </article>
+
+        <div id="candidateList" class="candidate-list" hidden></div>
+
+        <div class="meta-grid">
+          <div><span>上次检查</span><strong id="lastCheck">--</strong></div>
+          <div><span>有效扫描</span><strong id="scannedCount">0 趟</strong></div>
+          <div><span>命中车次</span><strong id="matchedCount">0 趟</strong></div>
+        </div>
+
+        <div class="log-head">
+          <span>运行记录</span>
+          <button id="clearFormBtn" type="button">重置条件</button>
+        </div>
+        <ul id="logList" class="log-list">
+          <li class="empty-log">暂无运行记录</li>
+        </ul>
+      </section>
+
+      <footer class="footer-note">
+        <span class="footer-dot"></span>
+        余票查询与提醒均在浏览器本地完成。登录、验证码、提交订单与支付请回到 12306 官方页面操作。
+      </footer>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <script src="../common.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

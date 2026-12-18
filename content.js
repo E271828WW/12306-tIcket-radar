@@ -313,7 +313,7 @@
     url.searchParams.set("leftTicketDTO.train_date", params.date);
     url.searchParams.set("leftTicketDTO.from_station", params.fromCode);
     url.searchParams.set("leftTicketDTO.to_station", params.toCode);
-    url.searchParams.set("purpose_codes", "ADULT");
+    url.searchParams.set("purpose_codes", params.purposeCodes || "ADULT");
 
     let response;
     try {
@@ -389,7 +389,8 @@
     const params = {
       date: config.date,
       fromCode: stations.from.code,
-      toCode: stations.to.code
+      toCode: stations.to.code,
+      purposeCodes: Common.purposeCodeForTicketType(config.ticketType)
     };
     let lastError = null;
 
@@ -537,6 +538,7 @@
         const nextCheck = stopNow ? null : now + intervalMs;
         const summary =
           (currentConfig.directPurchase ? "红色提醒：" : "") +
+          (currentConfig.ticketType === "student" ? "学生票 · " : "") +
           "发现 " +
           match.code +
           " · " +
@@ -558,7 +560,8 @@
             stations: stationNames,
             scanned: analysis.totalScanned,
             matchedTrainCount: analysis.candidates.length,
-            directPurchase: currentConfig.directPurchase
+            directPurchase: currentConfig.directPurchase,
+            ticketType: currentConfig.ticketType
           },
           shouldAlert ? makeLog("success", summary + "，已触发提醒") : null
         );
@@ -593,9 +596,10 @@
       const intervalMs = Math.max(10, Number(currentConfig.intervalSec) || 20) * 1000;
       const nextCheck = now + intervalMs;
       const summary =
-        analysis.typeMatched > 0
+        (currentConfig.ticketType === "student" ? "学生票 · " : "") +
+        (analysis.typeMatched > 0
           ? "已扫描 " + analysis.typeMatched + " 趟，本轮暂无符合席别的余票"
-          : "已扫描 " + analysis.totalScanned + " 趟，暂无符合条件的车次";
+          : "已扫描 " + analysis.totalScanned + " 趟，暂无符合条件的车次");
       await writeRuntime(
         {
           active: true,
@@ -610,7 +614,8 @@
           stations: stationNames,
           scanned: analysis.totalScanned,
           matchedTrainCount: analysis.candidates.length,
-          directPurchase: currentConfig.directPurchase
+          directPurchase: currentConfig.directPurchase,
+          ticketType: currentConfig.ticketType
         },
         null
       );
@@ -689,9 +694,17 @@
         },
         scanned: 0,
         matchedTrainCount: 0,
-        directPurchase: currentConfig.directPurchase
+        directPurchase: currentConfig.directPurchase,
+        ticketType: currentConfig.ticketType
       },
-      makeLog("info", "开始监控：" + currentConfig.from + " → " + currentConfig.to)
+      makeLog(
+        "info",
+        "开始监控：" +
+          currentConfig.from +
+          " → " +
+          currentConfig.to +
+          (currentConfig.ticketType === "student" ? " · 学生票" : " · 普通票")
+      )
     );
     startHeartbeat(activeGeneration);
     runCycle(activeGeneration);
@@ -841,6 +854,54 @@
     return null;
   }
 
+  function findOfficialQueryButton() {
+    const direct = document.querySelector("#query_ticket, #query_ticket_new");
+    const candidates = direct
+      ? [direct]
+      : Array.from(document.querySelectorAll("a, button")).filter(function (button) {
+          return String(button.textContent || "").replace(/\s+/g, "") === "查询";
+        });
+    return (
+      candidates.find(function (button) {
+        const disabled =
+          button.disabled ||
+          button.getAttribute("aria-disabled") === "true" ||
+          /disabled/i.test(button.className || "");
+        return !disabled && isVisibleElement(button);
+      }) || null
+    );
+  }
+
+  async function activateStudentSearchModeAndQuery() {
+    const studentRadio = document.querySelector("#sf2, input#sf2");
+    if (!studentRadio) {
+      return false;
+    }
+    if (!studentRadio.checked) {
+      studentRadio.click();
+      await wait(300);
+    }
+    if (!studentRadio.checked) {
+      const label =
+        document.querySelector('label[for="sf2"]') || studentRadio.closest("label");
+      if (label) {
+        label.click();
+        await wait(300);
+      }
+    }
+    if (!studentRadio.checked) {
+      return false;
+    }
+
+    const queryButton = findOfficialQueryButton();
+    if (queryButton) {
+      await wait(450);
+      queryButton.click();
+      await wait(900);
+    }
+    return true;
+  }
+
   async function waitForMatchingBookLink(match, timeoutMs, allowTriggerQuery) {
     const startedAt = Date.now();
     const deadline = Date.now() + timeoutMs;
@@ -856,14 +917,7 @@
         Date.now() - startedAt > 5000 &&
         document.querySelectorAll("#queryLeftTable tr, .t-list table tbody tr").length === 0
       ) {
-        const queryButton =
-          document.querySelector("#query_ticket, #query_ticket_new") ||
-          Array.from(document.querySelectorAll("a, button")).find(function (button) {
-            return (
-              String(button.textContent || "").replace(/\s+/g, "") === "查询" &&
-              isVisibleElement(button)
-            );
-          });
+        const queryButton = findOfficialQueryButton();
         if (queryButton) {
           triggeredQuery = true;
           queryButton.click();
@@ -877,15 +931,33 @@
   async function runDirectQuery(target) {
     const match = target.match || {};
     const trainName = match.code || "目标车次";
+    const isStudent = Boolean(target.config && target.config.ticketType === "student");
+    const ticketLabel = isStudent ? "学生票" : "普通票";
     showDirectPageBanner(
-      "红色提醒 · 发现 " + trainName + " 余票",
-      "正在 12306 官方查票页定位该车次，并准备点击“预订”…"
+      "红色提醒 · 发现 " + trainName + " " + ticketLabel + "余票",
+      isStudent
+        ? "正在官方查票页强制切换“学生”票种并重新查询…"
+        : "正在 12306 官方查票页定位该车次，并准备点击“预订”…"
     );
+    if (isStudent) {
+      const studentReady = await activateStudentSearchModeAndQuery();
+      if (!studentReady) {
+        showDirectPageBanner(
+          "红色提醒 · 学生票模式切换失败",
+          "未能在官方页面确认“学生”票种，已停止自动预订，避免按成人票误下单。请手动选择“学生”并核对后预订。"
+        );
+        return;
+      }
+      showDirectPageBanner(
+        "红色提醒 · 已切换 " + trainName + " 学生票模式",
+        "已选择官方“学生”票种并按学生票重新查询，正在等待对应车次的“预订”按钮…"
+      );
+    }
     const link = await waitForMatchingBookLink(match, 28000, true);
     if (!link) {
       showDirectPageBanner(
-        "红色提醒 · " + trainName + " 需要手动确认",
-        "未能在官方页面自动定位可预订按钮。请立即手动查询并点击对应车次的“预订”。"
+        "红色提醒 · " + trainName + " " + ticketLabel + "需要手动确认",
+        "未能在官方页面自动定位可预订按钮。请确认当前为学生票或普通票票种后，立即手动点击对应车次的“预订”。"
       );
       return;
     }
@@ -897,17 +969,23 @@
       type: "SET_CONFIRM_TASK",
       match: match,
       autoSubmitOrder: Boolean(target.config && target.config.autoSubmitOrder),
+      ticketType: ticketLabel === "学生票" ? "student" : "adult",
       passengerNames: passengerNames
     });
     showDirectPageBanner(
-      "红色提醒 · 已定位 " + trainName,
+      "红色提醒 · 已定位 " + trainName + " " + ticketLabel,
       passengerNames
-        ? "正在进入官方预订页；到达确认页后将尝试勾选：" +
+        ? "正在进入官方" +
+            ticketLabel +
+            "预订页；到达确认页后将尝试勾选：" +
             passengerNames +
+            (isStudent ? "，并把乘车人切换为学生票" : "") +
             (target.config && target.config.autoSubmitOrder
-              ? "，全部勾选成功后会继续提交订单（不会支付）"
+              ? isStudent
+                ? "；仅全部勾选且学生票核验成功后才提交订单（不会支付）"
+                : "，全部勾选成功后会继续提交订单（不会支付）"
               : "")
-        : "正在进入官方预订页；请准备好乘车人并手动核对订单。"
+        : "正在进入官方" + ticketLabel + "预订页；请准备好乘车人并手动核对订单。"
     );
     await wait(150);
     link.click();
@@ -986,6 +1064,113 @@
     };
   }
 
+  function getPassengerRowForCheckbox(checkbox) {
+    return checkbox
+      ? checkbox.closest("tr, li, .passenger-item, label") || checkbox.parentElement
+      : null;
+  }
+
+  function setStudentTicketForPassengerRow(row, checkbox) {
+    if (!row) {
+      return false;
+    }
+    const selects = Array.from(row.querySelectorAll("select"));
+    const idMatch =
+      checkbox && checkbox.id ? /(\d+)$/.exec(checkbox.id) : null;
+    if (idMatch) {
+      const indexedSelect = document.querySelector(
+        '#ticketType_' + idMatch[1] + ", select[id$='_" + idMatch[1] + "']"
+      );
+      if (indexedSelect && indexedSelect.tagName === "SELECT") {
+        selects.push(indexedSelect);
+      }
+    }
+
+    const seenSelects = new Set();
+    for (const select of selects) {
+      if (seenSelects.has(select)) {
+        continue;
+      }
+      seenSelects.add(select);
+      const studentOption = Array.from(select.options || []).find(function (option) {
+        return (
+          /学生票/.test(option.textContent || "") ||
+          /student/i.test(option.value || "")
+        );
+      });
+      if (!studentOption) {
+        continue;
+      }
+      if (select.value !== studentOption.value) {
+        select.value = studentOption.value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (select.value === studentOption.value) {
+        return true;
+      }
+    }
+
+    const choiceInputs = Array.from(
+      row.querySelectorAll('input[type="radio"], input[type="checkbox"]')
+    );
+    for (const input of choiceInputs) {
+      if (input === checkbox || /^normalPassenger_/.test(input.id || "")) {
+        continue;
+      }
+      const explicitLabel = input.id
+        ? document.querySelector('label[for="' + input.id + '"]')
+        : null;
+      const wrappedLabel = input.closest("label");
+      const choiceText = [
+        input.value || "",
+        input.getAttribute("aria-label") || "",
+        explicitLabel ? explicitLabel.textContent : "",
+        wrappedLabel ? wrappedLabel.textContent : ""
+      ].join(" ");
+      if (!/学生票|student/i.test(choiceText)) {
+        continue;
+      }
+      if (!input.checked) {
+        input.click();
+      }
+      if (input.checked) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function ensureStudentTicketTypes(passengerNames) {
+    const targets = passengerNames.map(normalizedPersonText).filter(Boolean);
+    const verified = new Set();
+    const unverified = new Set(targets);
+    const deadline = Date.now() + 14000;
+
+    while (Date.now() < deadline && unverified.size) {
+      const checkboxes = getPassengerCheckboxes();
+      for (const name of Array.from(unverified)) {
+        const checkbox = checkboxes.find(function (item) {
+          const row = getPassengerRowForCheckbox(item);
+          return normalizedPersonText(row && row.textContent).includes(name);
+        });
+        const row = getPassengerRowForCheckbox(checkbox);
+        if (checkbox && row && setStudentTicketForPassengerRow(row, checkbox)) {
+          verified.add(name);
+          unverified.delete(name);
+        }
+      }
+      if (unverified.size) {
+        await wait(500);
+      }
+    }
+
+    return {
+      verified: Array.from(verified),
+      unverified: Array.from(unverified)
+    };
+  }
+
   function findEnabledSubmitOrderButton() {
     const selectors = [
       "#submitOrder_id",
@@ -1059,23 +1244,32 @@
       ? task.passengerNames
       : Common.normalizePassengerNames(task.passengerNames).split(/,\s*/).filter(Boolean);
     const trainName = (task.match && task.match.code) || "目标车次";
+    const isStudent = task.ticketType === "student";
+    const ticketLabel = isStudent ? "学生票" : "普通票";
 
     if (!passengerNames.length) {
       showDirectPageBanner(
-        "红色提醒 · 已进入 " + trainName + " 官方预订页",
-        "未配置乘车人姓名，因此不会自动勾选。请核对乘车人、日期、席别和价格后手动提交订单并支付。"
+        "红色提醒 · 已进入 " + trainName + " " + ticketLabel + "官方预订页",
+        isStudent
+          ? "未配置乘车人姓名，因此不会自动勾选或提交。请手动确认乘车人为学生票，并核对日期、价格和订单后提交与支付。"
+          : "未配置乘车人姓名，因此不会自动勾选。请核对乘车人、日期、席别和价格后手动提交订单并支付。"
       );
       await runtimeMessage({ type: "COMPLETE_CONFIRM_TASK" });
       return true;
     }
 
     showDirectPageBanner(
-      "红色提醒 · 正在勾选 " + trainName + " 乘车人",
+      "红色提醒 · 正在处理 " + trainName + " " + ticketLabel + "乘车人",
       "正在官方订单确认页匹配：" +
         passengerNames.join("、") +
-        (task.autoSubmitOrder
-          ? "。全部勾选成功后会点击提交订单，但不会自动支付。"
-          : "。不会自动提交订单或支付。")
+        (isStudent
+          ? "，并切换为学生票。" +
+            (task.autoSubmitOrder
+              ? "仅全部勾选且学生票核验成功后才提交订单，不会自动支付。"
+              : "核验学生票后由你手动核对提交。")
+          : task.autoSubmitOrder
+            ? "。全部勾选成功后会点击提交订单，但不会自动支付。"
+            : "。不会自动提交订单或支付。")
     );
     const result = await selectConfiguredPassengers(passengerNames);
     const parts = [];
@@ -1086,15 +1280,37 @@
       parts.push("未找到或不可选：" + result.missing.join("、"));
     }
 
+    let studentResult = { verified: [], unverified: [] };
+    let studentReady = !isStudent;
+    if (isStudent && result.selected.length) {
+      showDirectPageBanner(
+        "红色提醒 · 正在确认 " + trainName + " 学生票",
+        "正在官方订单确认页把以下乘车人切换并核验为学生票：" +
+          result.selected.join("、") +
+          "。未全部确认前不会自动提交订单。"
+      );
+      studentResult = await ensureStudentTicketTypes(result.selected);
+      if (studentResult.verified.length) {
+        parts.push("学生票已确认：" + studentResult.verified.join("、"));
+      }
+      if (studentResult.unverified.length) {
+        parts.push("未能确认学生票：" + studentResult.unverified.join("、"));
+      }
+      studentReady =
+        result.missing.length === 0 &&
+        studentResult.unverified.length === 0 &&
+        studentResult.verified.length === passengerNames.length;
+    }
+
     if (
       task.autoSubmitOrder &&
       result.selected.length &&
-      result.missing.length === 0
+      result.missing.length === 0 &&
+      (!isStudent || studentReady)
     ) {
       showDirectPageBanner(
-        "红色提醒 · 正在提交 " + trainName + " 订单",
-        "已勾选：" +
-          result.selected.join("、") +
+        "红色提醒 · 正在提交 " + trainName + " " + ticketLabel + "订单",
+        parts.join("；") +
           "。正在等待官方“提交订单”按钮可用；本工具不会自动支付。"
       );
       const submitButton = await waitForSubmitOrderButton(14000);
@@ -1102,31 +1318,33 @@
         await wait(500);
         submitButton.click();
         showDirectPageBanner(
-          "红色提醒 · 已点击 " + trainName + " 提交订单",
-          "已勾选：" +
-            result.selected.join("、") +
-            "；已点击官方“提交订单”按钮。请立即核对官方结果，并在规定时间内手动完成支付。"
+          "红色提醒 · 已点击 " + trainName + " " + ticketLabel + "提交订单",
+          parts.join("；") +
+            "；已点击官方“提交订单”按钮。请立即核对官方票种、价格和订单结果，并在规定时间内手动完成支付。"
         );
       } else {
         showDirectPageBanner(
-          "红色提醒 · 未自动提交 " + trainName + " 订单",
-          "已勾选：" +
-            result.selected.join("、") +
-            "；未找到可用的“提交订单”按钮。请核对信息后手动提交订单并完成支付。"
+          "红色提醒 · 未自动提交 " + trainName + " " + ticketLabel + "订单",
+          parts.join("；") +
+            "；未找到可用的“提交订单”按钮。请核对票种和订单信息后手动提交并完成支付。"
         );
       }
     } else {
       const autoSubmitNote = task.autoSubmitOrder
         ? result.missing.length
           ? "因存在未找到或不可选的乘车人，已取消自动提交。"
+          : isStudent && !studentReady
+            ? "未能确认全部乘车人为学生票，已取消自动提交。"
           : "未满足自动提交条件。"
-        : "";
+        : isStudent && !studentReady
+          ? "请先在官方页面手动确认全部乘车人为学生票。"
+          : "";
       showDirectPageBanner(
-        "红色提醒 · 请核对 " + trainName + " 订单",
+        "红色提醒 · 请核对 " + trainName + " " + ticketLabel + "订单",
         (parts.join("；") || "未能自动识别乘车人") +
           "。" +
           autoSubmitNote +
-          "请核对信息后手动提交订单并完成支付。"
+          "请核对票种、乘车人、价格和订单信息后手动提交并完成支付。"
       );
     }
     await runtimeMessage({ type: "COMPLETE_CONFIRM_TASK" });

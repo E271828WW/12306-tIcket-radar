@@ -31,6 +31,7 @@
     to: "上海虹桥",
     fromRegion: "all",
     toRegion: "all",
+    ticketType: "adult",
     date: "",
     trainType: "highspeed",
     trainFilter: "",
@@ -223,6 +224,14 @@
     return REGION_DEFS.some(function (region) { return region.id === id; }) ? id : "all";
   }
 
+  function normalizeTicketType(value) {
+    return value === "student" ? "student" : "adult";
+  }
+
+  function purposeCodeForTicketType(value) {
+    return normalizeTicketType(value) === "student" ? "0X00" : "ADULT";
+  }
+
   function normalizePassengerNames(value) {
     const names = String(value || "")
       .split(/[,\s，、;；\n]+/)
@@ -290,6 +299,9 @@
       to: normalizeStationInput(hasOwn("to") ? source.to : DEFAULT_CONFIG.to),
       fromRegion: normalizeRegionId(hasOwn("fromRegion") ? source.fromRegion : DEFAULT_CONFIG.fromRegion),
       toRegion: normalizeRegionId(hasOwn("toRegion") ? source.toRegion : DEFAULT_CONFIG.toRegion),
+      ticketType: normalizeTicketType(
+        hasOwn("ticketType") ? source.ticketType : DEFAULT_CONFIG.ticketType
+      ),
       date: normalizeDate(source.date) || DEFAULT_CONFIG.date,
       trainType: ["highspeed", "all", "g", "dg"].includes(source.trainType)
         ? source.trainType
@@ -534,6 +546,7 @@
       "fs=" + encodeURIComponent((stations && stations.from ? stations.from : normalized.from) + "," + ((stations && stations.fromCode) || "")),
       "ts=" + encodeURIComponent((stations && stations.to ? stations.to : normalized.to) + "," + ((stations && stations.toCode) || "")),
       "date=" + encodeURIComponent(normalized.date || formatDateInput(new Date())),
+      "purpose_codes=" + encodeURIComponent(purposeCodeForTicketType(normalized.ticketType)),
       "flag=N,N,Y"
     ];
     return OFFICIAL_QUERY_PAGE + "?" + params.join("&");
@@ -551,6 +564,8 @@
     normalizeDate: normalizeDate,
     normalizeStationInput: normalizeStationInput,
     normalizeRegionId: normalizeRegionId,
+    normalizeTicketType: normalizeTicketType,
+    purposeCodeForTicketType: purposeCodeForTicketType,
     normalizePassengerNames: normalizePassengerNames,
     filterStationsByRegion: filterStationsByRegion,
     regionContainsStation: regionContainsStation,

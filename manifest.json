@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "12306 余票雷达",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "在 12306 官方查票页按车次、车型和席别定时检查余票，发现目标后立即红色提醒，并可选择直达官方预订流程。",
   "minimum_chrome_version": "102",
   "permissions": [
